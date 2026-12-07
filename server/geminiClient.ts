@@ -244,59 +244,121 @@ const QUESTION_SCHEMA: Schema = {
   required: ['number', 'category', 'difficulty', 'prompt', 'assumptions'],
 };
 
+// Prepared opening questions keep setup independent of Gemini availability.
+const OPENING_QUESTIONS: Record<TargetRole, Record<QuestionCategory, Record<DifficultyLevel, string[]>>> = {
+  "Investment banking": {
+    Technical: {
+      Beginner: [
+        "How do the income statement, balance sheet and cash flow statement connect?",
+        "Why can a profitable company still run short of cash?",
+      ],
+      Intermediate: [
+        "A company buys equipment for $100 using cash. How do the three statements change at purchase, before any depreciation?",
+        "Two similar businesses trade at different EV/EBITDA multiples. What would you investigate first?",
+      ],
+      Advanced: [
+        "How would you reconcile a DCF valuation above the range implied by trading comparables before presenting it to a client?",
+        "How would you evaluate whether EPS accretion in a debt-funded acquisition translates into value creation?",
+      ],
+    },
+    Behavioural: {
+      Beginner: [
+        "Tell me about a time you caught an error before a piece of work was delivered.",
+        "Describe a time you had to deliver accurate work under a tight deadline.",
+      ],
+      Intermediate: [
+        "Describe a time you reconciled conflicting feedback from two reviewers on a deadline.",
+        "Tell me about a time you explained a complex analysis to someone who needed a decision quickly.",
+      ],
+      Advanced: [
+        "Tell me about a time you challenged an important assumption late in a project. How did you handle the deadline and the outcome?",
+        "Describe a time you had to escalate a material error despite pressure to proceed. What did you do?",
+      ],
+    },
+  },
+  "Private equity": {
+    Technical: {
+      Beginner: [
+        "How can leverage increase both the upside and downside for equity investors in a buyout?",
+        "What characteristics would make a company a good candidate for a leveraged buyout?",
+      ],
+      Intermediate: [
+        "Holding exit enterprise value constant, how does paying down debt affect the sponsor’s exit equity value and return?",
+        "What would you examine to decide whether a target can support its proposed acquisition debt?",
+      ],
+      Advanced: [
+        "How would you separate operating improvements, deleveraging and multiple expansion when evaluating the quality of a buyout return?",
+        "How would you stress-test a buyout if margins fell just as the target needed to refinance?",
+      ],
+    },
+    Behavioural: {
+      Beginner: [
+        "Tell me about a time you investigated a claim before accepting it.",
+        "Describe a time you changed your recommendation after learning something new.",
+      ],
+      Intermediate: [
+        "Tell me about a time you found evidence that weakened a team recommendation. How did you raise it?",
+        "Describe a time you prioritized several open questions when you had limited time for research.",
+      ],
+      Advanced: [
+        "Tell me about a time you challenged a strongly held investment or project thesis. How did you decide what evidence mattered?",
+        "Describe a time you made a recommendation with incomplete evidence and explained what would change your mind.",
+      ],
+    },
+  },
+  "Asset management": {
+    Technical: {
+      Beginner: [
+        "What happens to the price of an existing fixed-rate bond when market yields rise, and why?",
+        "What risk can diversification reduce, and what risk remains in a diversified equity portfolio?",
+      ],
+      Intermediate: [
+        "What would you investigate before attributing a fund’s outperformance to security selection?",
+        "How would you compare the interest-rate sensitivity of two bonds with different durations?",
+      ],
+      Advanced: [
+        "How would you distinguish a manager’s stock-selection skill from unintended factor exposure across market regimes?",
+        "How would you test whether a portfolio hedge would still protect the portfolio if correlations changed sharply?",
+      ],
+    },
+    Behavioural: {
+      Beginner: [
+        "Tell me about a time you explained a recommendation to someone with a different perspective.",
+        "Describe a time you used evidence to choose between two options.",
+      ],
+      Intermediate: [
+        "Tell me about a time new information challenged your original analysis. How did you respond?",
+        "Describe a time you communicated uncertainty while defending a recommendation.",
+      ],
+      Advanced: [
+        "Describe a time you revisited a decision after a poor outcome. How did you separate the quality of the process from the outcome?",
+        "Tell me about a time you had to defend a well-researched view against a strong consensus. What evidence would have changed your view?",
+      ],
+    },
+  },
+};
+
 export async function startInterviewTurn(config: SessionConfig): Promise<{
   question: InterviewQuestion;
   history: ConversationTurn[];
 }> {
-  const firstCategory = getExpectedCategoryForQuestion(config.category, 1);
-
-  const userPrompt = [
-    'Initialize a new mock interview session with these confirmed preferences:',
-    `- Target finance role: ${config.role}`,
-    `- Interview category: ${config.category}`,
-    `- Starting difficulty: ${config.startingDifficulty}`,
-    `- Session length: ${config.length} questions`,
-    '',
-    `Generate Question 1 of ${config.length}.`,
-    `Set question.number = 1, question.category = "${firstCategory}", and question.difficulty = "${config.startingDifficulty}".`,
-    'Present only this single question and wait for the candidate response without revealing the answer.',
-  ].join('\n');
-
-  const schema: Schema = {
-    type: Type.OBJECT,
-    properties: {
-      question: QUESTION_SCHEMA,
-    },
-    required: ['question'],
-  };
-
-  const { parsed, rawText } = await generateStructuredJson<{
-    question: InterviewQuestion;
-  }>([], userPrompt, schema);
-
-  if (!parsed?.question?.prompt?.trim()) {
-    throw new GeminiServiceError(
-      'Generated question was incomplete. Please retry.',
-      502,
-      'INCOMPLETE_QUESTION',
-      true,
-    );
-  }
-
+  const category = getExpectedCategoryForQuestion(config.category, 1);
+  const choices = OPENING_QUESTIONS[config.role][category][config.startingDifficulty];
   const question: InterviewQuestion = {
     number: 1,
-    category: firstCategory,
+    category,
     difficulty: config.startingDifficulty,
-    prompt: parsed.question.prompt.trim(),
-    assumptions: parsed.question.assumptions?.trim() ?? '',
+    prompt: choices[Math.floor(Math.random() * choices.length)],
+    assumptions: '',
   };
-
-  const history: ConversationTurn[] = [
-    { role: 'user', text: userPrompt },
-    { role: 'model', text: rawText },
-  ];
-
-  return { question, history };
+  // Subsequent coaching turns receive the same role, preferences and active question.
+  return {
+    question,
+    history: [
+      { role: 'user', text: 'Start a mock interview with these preferences: ' + JSON.stringify(config) },
+      { role: 'model', text: JSON.stringify({ question }) },
+    ],
+  };
 }
 
 export async function submitAnswerTurn(params: {
