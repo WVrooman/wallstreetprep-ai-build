@@ -44,6 +44,10 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
     throw error;
   }
 
+  if (!payload || !Array.isArray(payload.history)) {
+    throw new Error('The coaching service returned an incomplete response. Please retry.');
+  }
+
   return payload as T;
 }
 
