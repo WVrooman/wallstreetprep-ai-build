@@ -26,6 +26,12 @@ import type {
 type AppPhase = 'setup' | 'interview' | 'summary';
 type PendingAction = 'start' | 'answer' | 'hint' | 'skip' | 'end' | 'summary' | null;
 
+// A bare denial or lack of an example is not enough to evaluate STAR skills.
+function needsBehaviouralExample(answer: string): boolean {
+  const normalized = answer.toLowerCase().replace(/[’‘]/g, "'").replace(/[.!?]+$/g, '').trim();
+  return /^(?:no|nope|i (?:didn't|did not|haven't|have not|never have|don't know|do not know|can't think of one|cannot think of one)|i (?:haven't|have not|never) (?:done|experienced) (?:that|this)|i (?:don't|do not) have (?:an|any) example(?:s)?|not sure|n\/a)$/.test(normalized);
+}
+
 async function postJson<T>(url: string, body: unknown): Promise<T> {
   const response = await fetch(url, {
     method: 'POST',
@@ -34,7 +40,7 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
   });
 
   const payload = await response.json().catch(() => null);
-  if (!response.ok) {
+  if (!response.ok || (payload && typeof payload.error === 'string')) {
     const message =
       payload && typeof payload.error === 'string'
         ? payload.error
@@ -45,7 +51,8 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
   }
 
   if (!payload || !Array.isArray(payload.history)) {
-    throw new Error('The coaching service returned an incomplete response. Please retry.');
+    const detail = payload === null ? 'non-JSON or empty response' : 'missing session history';
+    throw new Error(`Coaching API protocol error (${response.status}, ${detail}) at ${url}. Your progress is unchanged. Retry, or check the deployed server route.`);
   }
 
   return payload as T;
@@ -184,6 +191,17 @@ export default function App() {
     const currentHistory = history;
     const submittedText = draftAnswer.trim();
 
+    if (!submittedText) return;
+    if (currentQuestion.category === 'Behavioural' && needsBehaviouralExample(submittedText)) {
+      setApiError(null);
+      setCanRetry(false);
+      lastFailedActionRef.current = null;
+      setClarificationMessage(
+        'No problem. Think of a real example from a class, club, part-time job, volunteer activity or personal project. Describe the situation, what you personally did and the outcome. If you have no relevant example, use Skip. This question has not been assessed.',
+      );
+      return;
+    }
+
     const execute = async () => {
       setPendingAction('answer');
       setApiError(null);
@@ -199,9 +217,8 @@ export default function App() {
           },
         );
 
-        setHistory(data.history);
-
         if (data.outcomeType === 'CLARIFICATION_NEEDED') {
+          setHistory(data.history);
           setClarificationMessage(
             data.clarificationMessage ??
               'Could you clarify or expand on your answer to address the question directly?',
@@ -210,9 +227,11 @@ export default function App() {
           return;
         }
 
-        if (!data.feedback) {
-          throw new Error('Assessment feedback was incomplete. Please retry.');
+        if (data.outcomeType !== 'ASSESSED' || !data.feedback ||
+            (currentQuestion.number < currentConfig.length && !data.nextQuestion)) {
+          throw new Error('Assessment or follow-up question was incomplete. Your progress is unchanged; please retry.');
         }
+        setHistory(data.history);
 
         const newRecord: CompletedQuestionRecord = {
           question: currentQuestion,
