@@ -461,12 +461,16 @@ export async function submitAnswerTurn(params: {
   let nextQuestion: InterviewQuestion | undefined;
   if (!isFinalQuestion) {
     if (!parsed.nextQuestion?.prompt?.trim()) {
-      throw new GeminiServiceError(
-        'The next interview question was not generated. Please retry.',
-        502,
-        'MISSING_NEXT_QUESTION',
-        true,
+      const followUp = `Generate only question ${nextNumber} of ${config.length} for the ${config.role} interview. Use category ${nextExpectedCategory} and difficulty ${expectedDifficulty}. Use the prior assessment as context. Return one fresh question without revealing its answer.`;
+      const generated = await generateStructuredJson<{ question: InterviewQuestion }>(
+        updatedHistory, followUp,
+        { type: Type.OBJECT, properties: { question: QUESTION_SCHEMA }, required: ['question'] },
       );
+      if (!generated.parsed?.question?.prompt?.trim()) {
+        throw new GeminiServiceError('The follow-up question was incomplete. Please retry.', 502, 'MISSING_NEXT_QUESTION', true);
+      }
+      parsed.nextQuestion = generated.parsed.question;
+      updatedHistory.push({ role: 'user', text: followUp }, { role: 'model', text: generated.rawText });
     }
     nextQuestion = {
       number: nextNumber,
