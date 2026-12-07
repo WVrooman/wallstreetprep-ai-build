@@ -8,6 +8,8 @@ Install the dependencies with a current Bun release using `bun install --frozen-
 
 ## Project links
 
+[Launch WallStreetPrep AI](https://wallstreetprep-ai.ai.studio/)
+
 [Complete prompt history and Build brief](https://github.com/WVrooman/wallstreetprep-ai-prompts/tree/main) · [AI Studio Build preview](https://aistudio.google.com/apps/b419209d-73a3-4d17-abb8-655a1657d18b?showPreview=true&showAssistant=true)
 
 Educational practice only. Ratings reflect the current practice session.
