@@ -15,7 +15,7 @@ import type {
   TargetRole,
 } from '../src/types/interview.ts';
 
-const GEMINI_MODEL = 'gemini-4-hydrogen';
+const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
 const DIFFICULTY_ORDER: DifficultyLevel[] = [
   'Beginner',
